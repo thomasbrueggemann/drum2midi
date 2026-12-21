@@ -181,7 +181,13 @@ Versions follow [semantic versioning](https://semver.org) and come from the comm
 | `feat!:` or `fix!:` (breaks something) | major, 1.2.0 → 2.0.0. Before 1.0.0: minor |
 | `docs:`, `test:`, `chore:`, `ci:` … | no release |
 
-Every push to `main` updates a pull request with the next version and its changelog. Merge it to release: GitHub Actions then builds and tests both installers and publishes them. Start the **Installers** workflow by hand to check the installers without releasing.
+To release, open **Actions › Release › Run workflow** on GitHub, or run:
+
+```bash
+gh workflow run release.yml
+```
+
+It works out the version from the commits since the last release, builds and tests both installers, and publishes them with release notes. If anything fails, nothing is published. The version in the source files stays 0.0.0; the build fills it in. Start the **Installers** workflow to check the installers without releasing.
 
 ### Engine
 
