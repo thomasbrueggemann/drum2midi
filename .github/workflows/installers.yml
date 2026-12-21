@@ -1,0 +1,58 @@
+# Builds and tests both installers. The release workflow calls this with a tag;
+# started by hand, it only checks that they build.
+name: Installers
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release that gets the installers
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: write # upload to the release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app/src-tauri
+      - name: Test
+        run: |
+          uv sync --locked --extra dev
+          uv run --no-sync pytest
+      - name: Build
+        run: sh packaging/build.sh
+      - name: Test the bundled engine
+        run: |
+          engine=build/dist/drum2midi-sidecar/drum2midi-sidecar
+          if [ "$RUNNER_OS" = Windows ]; then engine="$(cygpath -w "$PWD/$engine.exe")"; fi
+          DRUM2MIDI_ENGINE="$engine" uv run --no-sync pytest tests/test_sidecar.py
+          ls -lh build/installers
+      - name: Upload to the release
+        if: inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" build/installers/* --clobber

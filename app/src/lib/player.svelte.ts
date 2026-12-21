@@ -1,0 +1,146 @@
+// Plays the recording, the detected drums and a click in sync.
+import { song } from "./song.svelte";
+import type { Rendered } from "./types";
+
+type Cue = { at: number; play: (when: number, gain: number) => void; velocity: number; bus: "drums" | "click" };
+
+/** Ticks -> seconds on the band's tempo map, so quantized hits sound where they'll land. */
+export function tickToTime(r: Rendered, tick: number): number {
+  const b = r.beats;
+  let lo = 0, hi = b.length - 1;
+  while (lo < hi - 1) {
+    const mid = (lo + hi) >> 1;
+    if (b[mid].tick <= tick) lo = mid; else hi = mid;
+  }
+  return b[lo].time + ((tick - b[lo].tick) / (b[hi].tick - b[lo].tick)) * (b[hi].time - b[lo].time);
+}
+
+class Player {
+  media = new Audio();
+  playing = $state(false);
+  time = $state(0);
+  rate = $state(1);
+  recording = $state(1);
+  drums = $state(0);
+  click = $state(0);
+  loop = $state<{ start: number; end: number } | null>(null);
+  #ctx: AudioContext | null = null;
+  #noise!: AudioBuffer;
+  #buses!: Record<Cue["bus"], GainNode>;
+  #from = 0;
+
+  constructor() {
+    this.media.preload = "auto";
+    this.media.addEventListener("play", () => { this.playing = true; this.#from = this.media.currentTime; this.#tick(); });
+    this.media.addEventListener("pause", () => { this.playing = false; this.time = this.media.currentTime; this.#hush(); });
+    this.media.addEventListener("seeked", () => { this.#from = this.media.currentTime; this.time = this.media.currentTime; this.#hush(); });
+  }
+
+  async toggle() {
+    if (this.playing) return this.media.pause();
+    this.#audio();
+    await this.#ctx!.resume();
+    if (this.loop && (this.media.currentTime < this.loop.start || this.media.currentTime >= this.loop.end)) this.seek(this.loop.start);
+    await this.media.play();
+  }
+  seek(t: number) {
+    this.media.currentTime = Math.max(0, Math.min(t, song.preview?.duration ?? t));
+    this.time = this.media.currentTime;
+  }
+  setRate(r: number) { this.rate = this.media.playbackRate = r; this.media.preservesPitch = true; this.#hush(); this.#from = this.media.currentTime; }
+  setLevel(which: "recording" | "drums" | "click", v: number) {
+    this[which] = v;
+    if (which === "recording") this.media.volume = v;
+    else if (this.#ctx) this.#buses[which].gain.value = v;
+  }
+  /** One hit on its own, for feedback while editing. */
+  audition(cls: string, velocity: number) {
+    this.#audio();
+    this.#ctx!.resume();
+    this.#drum(cls, this.#ctx!.currentTime + 0.01, velocity / 127, this.#ctx!.destination);
+  }
+
+  #audio() {
+    if (this.#ctx) return;
+    const ctx = (this.#ctx = new AudioContext({ latencyHint: "interactive" }));
+    const limit = new DynamicsCompressorNode(ctx, { threshold: -6, ratio: 8 });
+    limit.connect(ctx.destination);
+    this.#buses = { drums: new GainNode(ctx, { gain: this.drums }), click: new GainNode(ctx, { gain: this.click }) };
+    this.#buses.drums.connect(limit);
+    this.#buses.click.connect(limit);
+    this.#noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = this.#noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  /** Drop what was scheduled ahead by swapping the buses. */
+  #hush() {
+    if (!this.#ctx) return;
+    for (const key of ["drums", "click"] as const) {
+      const old = this.#buses[key];
+      const fresh = new GainNode(this.#ctx, { gain: this[key] });
+      const out = new DynamicsCompressorNode(this.#ctx, { threshold: -6, ratio: 8 });
+      fresh.connect(out).connect(this.#ctx.destination);
+      old.disconnect();
+      this.#buses[key] = fresh;
+    }
+  }
+
+  #tick = () => {
+    if (!this.playing) return;
+    const now = this.media.currentTime;
+    this.time = now;
+    if (this.loop && now >= this.loop.end) this.seek(this.loop.start);
+    else if (this.#ctx && song.rendered && !this.media.seeking) {
+      const until = now + 0.15 * this.rate;
+      if (until > this.#from) {
+        this.#schedule(song.rendered, this.#from, until, now);
+        this.#from = until;
+      }
+    }
+    requestAnimationFrame(this.#tick);
+  };
+
+  #schedule(r: Rendered, from: number, until: number, now: number) {
+    const ctx = this.#ctx!, shift = song.offset;
+    const when = (t: number) => ctx.currentTime + Math.max(0, (t - now) / this.rate);
+    if (this.drums > 0) for (const h of r.hits) {
+      const t = (song.options.quantize ? tickToTime(r, h.tick) : h.time) + shift;
+      if (t >= from && t < until) this.#drum(h.class, when(t), h.velocity / 127, this.#buses.drums);
+    }
+    if (this.click > 0) for (const b of r.beats) {
+      const t = b.time + shift;
+      if (t >= from && t < until) this.#tone(b.beat === 1 ? 1760 : 1175, b.beat === 1 ? 1760 : 1175, 0.03, when(t), 0.5, this.#buses.click);
+    }
+  }
+
+  #drum(cls: string, at: number, v: number, out: AudioNode) {
+    const loud = v ** 1.5;
+    if (cls === "kick") this.#tone(150, 48, 0.22, at, loud, out);
+    else if (cls === "snare") { this.#tone(240, 170, 0.1, at, loud * 0.5, out); this.#hiss(1800, 0.16, at, loud * 0.6, out); }
+    else if (cls.startsWith("tom")) {
+      const f = { tom_high: 190, tom_mid: 140, tom_floor: 95 }[cls] ?? 140;
+      this.#tone(f * 1.4, f, 0.3, at, loud * 0.8, out);
+    } else this.#hiss(...({ hihat: [8000, 0.05], hihat_open: [7500, 0.3], ride: [6000, 0.45], crash: [4500, 0.9] } as Record<string, [number, number]>)[cls] ?? [7000, 0.1], at, loud * 0.4, out);
+  }
+  #tone(from: number, to: number, length: number, at: number, level: number, out: AudioNode) {
+    const ctx = this.#ctx!, osc = new OscillatorNode(ctx, { frequency: from }), gain = new GainNode(ctx, { gain: 0 });
+    osc.frequency.setValueAtTime(from, at);
+    osc.frequency.exponentialRampToValueAtTime(to, at + length * 0.4);
+    gain.gain.setValueAtTime(level, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+    osc.connect(gain).connect(out);
+    osc.start(at);
+    osc.stop(at + length);
+  }
+  #hiss(cutoff: number, length: number, at: number, level: number, out: AudioNode) {
+    const ctx = this.#ctx!, src = new AudioBufferSourceNode(ctx, { buffer: this.#noise });
+    const high = new BiquadFilterNode(ctx, { type: "highpass", frequency: cutoff }), gain = new GainNode(ctx, { gain: 0 });
+    gain.gain.setValueAtTime(level, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+    src.connect(high).connect(gain).connect(out);
+    src.start(at, Math.random() * 0.1);
+    src.stop(at + length);
+  }
+}
+
+export const player = new Player();

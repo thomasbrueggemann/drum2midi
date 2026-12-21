@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drum2midi"
+dynamic = ["version"]
+description = "Turn a live recording's drums into MIDI with a tempo map that follows the band"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "numpy<2",
+  "scipy",
+  "soundfile",
+  "imageio-ffmpeg",
+  "soxr",
+  "mido",
+  "pyyaml",
+  "librosa",
+  "torch",
+  "demucs>=4.1",
+  "adtof-pytorch @ git+https://github.com/xavriley/ADTOF-pytorch.git@85c192e78f716ea0b111cc8a5ee4a8f6a3a4f8a9",
+  "madmom @ git+https://github.com/CPJKU/madmom@27f032e8947204902c675e5e341a3faf5dc86dae",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pyinstaller"]
+
+[project.scripts]
+drum2midi = "drum2midi.cli:main"
+drum2midi-sidecar = "drum2midi.sidecar:main"
+
+[tool.setuptools.dynamic]
+version = { file = "version.txt" }
+
+[tool.setuptools]
+packages = ["drum2midi", "drum2midi.engine"]
+
+[tool.setuptools.package-data]
+drum2midi = ["notemap.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+# On Linux (CI only) PyPI's torch brings gigabytes of CUDA along.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+# PyTorch no longer supports Intel Macs.
+[tool.uv]
+environments = [
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "sys_platform == 'win32' and platform_machine == 'AMD64'",
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]

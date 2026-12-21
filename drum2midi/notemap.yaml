@@ -1,0 +1,11 @@
+# Class -> MIDI note. General MIDI, which EZdrummer understands.
+# Copy this file and pass it with --notemap to use a different kit mapping.
+kick: 36
+snare: 38
+hihat: 42        # closed
+hihat_open: 46   # not detected yet; here for hand edits and later versions
+tom_high: 48
+tom_mid: 45      # also used for every tom found by the transcription model
+tom_floor: 43
+crash: 49        # also used for every cymbal found by the transcription model
+ride: 51
