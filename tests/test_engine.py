@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import mido
 import numpy as np
@@ -164,7 +165,7 @@ def test_job_sections(stems_job, tmp_path):
     assert [s["name"] for s in result["sections"]] == ["Intro", "Chorus/1"]
     assert result["sections"][1]["time"] == pytest.approx(4.3, abs=5e-3)  # on the bar
     files = result["outputs"]["sections"]
-    assert [f.rsplit("/", 1)[1] for f in files] == ["01 Intro.mid", "02 Chorus-1.mid"]
+    assert [Path(f).name for f in files] == ["01 Intro.mid", "02 Chorus-1.mid"]
     count = sum(m.type == "note_on" for f in files for m in mido.MidiFile(f).tracks[1])
     assert count == len(result["hits"])
 

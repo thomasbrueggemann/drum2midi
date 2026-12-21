@@ -40,6 +40,7 @@ drum2midi = ["notemap.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+faulthandler_timeout = 120
 
 # On Linux (CI only) PyPI's torch brings gigabytes of CUDA along.
 [[tool.uv.index]]

@@ -328,13 +328,18 @@ def serve(lines, write):
 
 def main():
     mp.freeze_support()
-    sys.stdin.reconfigure(encoding="utf-8")  # Windows would use its own code page
+    # Workers inherit stdin, and on Windows a new one hangs if it gets a pipe this
+    # process is waiting on. So read from a private copy and give them an empty one.
+    requests = os.fdopen(os.dup(0), encoding="utf-8")
+    empty = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(empty, 0)
+    os.close(empty)
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 
     def write(text):
         sys.stdout.write(text)
         sys.stdout.flush()
-    serve(sys.stdin, write)
+    serve(requests, write)
 
 
 if __name__ == "__main__":

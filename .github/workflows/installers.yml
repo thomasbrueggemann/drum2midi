@@ -39,12 +39,14 @@ jobs:
         with:
           workspaces: app/src-tauri
       - name: Test
+        timeout-minutes: 15
         run: |
           uv sync --locked --extra dev
           uv run --no-sync pytest
       - name: Build
         run: sh packaging/build.sh
       - name: Test the bundled engine
+        timeout-minutes: 10
         run: |
           engine=build/dist/drum2midi-sidecar/drum2midi-sidecar
           if [ "$RUNNER_OS" = Windows ]; then engine="$(cygpath -w "$PWD/$engine.exe")"; fi
