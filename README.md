@@ -2,9 +2,83 @@
   <img src="app/src-tauri/icons/icon.png" alt="Drum to MIDI icon" width="160">
 </p>
 
-# drum2midi
+<h1 align="center">Drum to MIDI</h1>
 
-Turns the drums in a live recording into a MIDI file whose tempo map follows the band, so the grid in the DAW bends with the song instead of fighting it. Built for The Plinths: we record without a click, and want the drum part in EZdrummer or LUNA to practise, rehearse without the drummer, or try ideas.
+<p align="center">
+  <strong>Play it live. Get the drums as MIDI, on a grid that follows the band.</strong>
+</p>
+
+<p align="center">
+  Drop in a rehearsal, a live take or your kit mics. You get the drum hits as editable notes,<br>
+  and a tempo map that speeds up and slows down where you did. No click needed.
+</p>
+
+<p align="center">
+  <a href="https://github.com/thomasbrueggemann/drum2midi/releases/latest"><strong>Download for macOS and Windows</strong></a>
+  &nbsp;·&nbsp; <a href="#install">How to install</a>
+</p>
+
+![The editor: a chorus with its waveform, tempo line and the detected drum hits](docs/screenshots/editor.png)
+
+## What you can do with it
+
+- **Rehearse when the drummer can't make it.** Play along to the parts from your last take, through any drum instrument you like.
+- **Overdub on a take that had no click.** The bars in your DAW line up with what you played, so editing and looping work as usual.
+- **Fix or replace the drums.** Move a hit, change how hard it was played, or swap the whole kit sound.
+- **Practise without the drums.** Export the song with the drums taken out, or a click that follows the band.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/rehearsal.png" alt="A rehearsal recording split into 18 songs"><br>
+      <strong>A whole rehearsal at once</strong><br>
+      Drop in one long recording. It finds the songs by the pauses between them and transcribes them all.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/grooves.png" alt="The grooves found in a song, with how often each was played"><br>
+      <strong>Your drummer's grooves, as clips</strong><br>
+      See which grooves and fills a song is made of, save them as MIDI clips, or make new variations in the same style.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/tempo.png" alt="A tempo curve for each bar and an average for each section"><br>
+      <strong>See where you rush or drag</strong><br>
+      Tempo for every bar and every section, and a comparison between two takes.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/export.png" alt="The export window with its options"><br>
+      <strong>Export what you need</strong><br>
+      MIDI with tempo map and section markers, a click, the song without drums, or a drum chart.
+    </td>
+  </tr>
+</table>
+
+## How it works
+
+1. **Open a recording.** A full band mix, a drum track, one file per mic, or a whole rehearsal.
+2. **Transcribe.** A whole song takes about a minute and a half on an M-series Mac.
+3. **Check it by ear.** Play the MIDI drums along with the recording and fix what's off.
+4. **Export** and drop the file into your DAW.
+
+**How good is it?** On our own test song, it found 96 % of the kicks and 97 % of the snares from the full mix, with practically no false ones. Toms, hi-hats and cymbals need checking by ear. [See the numbers](#accuracy-measured-on-our-recordings).
+
+**Your recordings stay with you.** Everything runs on your computer and nothing is uploaded. The app only goes online to get the model that separates the drums.
+
+Built by and for The Plinths, a band that records without a click.
+
+## Install
+
+Download the installer from the [latest release](https://github.com/thomasbrueggemann/drum2midi/releases/latest). Python, the engine and FFmpeg are inside.
+
+- **macOS** 14 or newer on Apple silicon: open the `.dmg` and drag the app to Applications. The app isn't notarised by Apple, so macOS blocks it the first time. Allow it under **System Settings › Privacy & Security › Open Anyway**.
+- **Windows** 64-bit: run the `-setup.exe`. It isn't signed, so SmartScreen warns about it. Choose **More info › Run anyway**.
+
+The first time you transcribe a full mix, the app downloads the Demucs model, so it needs an internet connection once.
+
+---
+
+# Details
 
 There are three parts, and all of them use the same engine:
 
@@ -35,7 +109,7 @@ Any of these can be cut to a range. The tempo is found only for that part, and t
   - groove and fill clips
   - variations in the drummer's style
 
-### First check in LUNA
+### Getting it into LUNA
 
 1. Open a session that doesn't have a tempo of its own yet, such as a new one.
 2. Drag `song.mid` below the tracks and drop it **at the very start of the timeline**. LUNA puts the clip where you drop it, but the tempo map and markers always start at bar 1. If the clip lands later, move it to the start of the session.
@@ -45,12 +119,7 @@ The grid then follows the band, and the sections show as markers. In a test, LUN
 
 LUNA doesn't ask about the tempo if the session already has one, and then it keeps its own tempo and leaves the markers out. In that case, use a new session. For named clips instead of markers, export with **One MIDI file per section** (`--split-sections`).
 
-## Install
-
-Download the installer from the [latest release](https://github.com/thomasbrueggemann/drum2midi/releases/latest). Python, the engine and FFmpeg are inside.
-
-- **macOS** 14 or newer on Apple silicon: open the `.dmg` and drag the app to Applications. The app isn't notarised by Apple, so macOS blocks it the first time. Allow it under **System Settings › Privacy & Security › Open Anyway**.
-- **Windows** 64-bit: run the `-setup.exe`. It isn't signed, so SmartScreen warns about it. Choose **More info › Run anyway**.
+## Working from the source
 
 To work from the source, or to use the command line, you need [uv](https://docs.astral.sh/uv/). It gets Python 3.11 and FFmpeg by itself. Node 20+ and Rust are only needed to build the app.
 
@@ -58,11 +127,7 @@ To work from the source, or to use the command line, you need [uv](https://docs.
 uv sync --extra dev
 ```
 
-The first full-mix transcription downloads the Demucs model once, so it needs an internet connection.
-
-## Desktop app
-
-To run it from the source, with the engine from `.venv`:
+To run the app from the source, with the engine from `.venv`:
 
 ```bash
 cd app && npm install && npm run tauri dev
@@ -78,7 +143,7 @@ The result is in `build/installers`.
 
 `npm run dev` inside `app/` runs the same interface in a browser at http://127.0.0.1:5183, talking to the same engine. File pickers then ask for paths instead.
 
-How it works:
+## Using the app
 
 1. Choose what you recorded, then drag over the waveform to pick the part to transcribe (or type the times).
 2. **Transcribe**. A 30-second range of a full mix takes about 15–20 s on an M-series Mac; a whole song about a minute and a half.
@@ -91,7 +156,7 @@ How it works:
 6. **Grooves**, **Feel** and **Takes** tabs: grooves and fills, the drummer's feel, and where the band rushes or drags.
 7. **Export**.
 
-The app keeps generated audio (separated drums, decoded copies of MP3s) in `~/Library/Caches/drum2midi/work`, the six most recent recordings only. A long rehearsal MP3 takes about 1 GB there.
+The app keeps generated audio (separated drums, decoded copies of MP3s) in `~/Library/Caches/drum2midi/work` (on Windows `%LOCALAPPDATA%\drum2midi\work`), the six most recent recordings only. A long rehearsal MP3 takes about 1 GB there.
 
 ## Command line
 
