@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="app/src-tauri/icons/icon.png" alt="Drum to MIDI icon" width="160">
+</p>
+
 # drum2midi
 
 Turns the drums in a live recording into a MIDI file whose tempo map follows the band, so the grid in the DAW bends with the song instead of fighting it. Built for The Plinths: we record without a click, and want the drum part in EZdrummer or LUNA to practise, rehearse without the drummer, or try ideas.
