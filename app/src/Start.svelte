@@ -1,10 +1,12 @@
 <script lang="ts">
   import { pickFile } from "./lib/api";
-  import { chooseRecording, chooseSaved, chooseStems } from "./lib/open";
+  import { llm } from "./lib/llm.svelte";
+  import { chooseMidi, chooseRecording, chooseSaved, chooseStems } from "./lib/open";
   import { rehearsal } from "./lib/rehearsal.svelte";
   import { song } from "./lib/song.svelte";
 
-  const CHOICES = [
+  llm.look();
+  const CHOICES = $derived([
     { name: "Full band mix", text: "The drums are separated from the rest first.", go: () => chooseRecording("mix") },
     { name: "Drums only", text: "A drum bus, or a take with nothing else on it.", go: () => chooseRecording("drums") },
     { name: "Kit stems", text: "One file per mic. Gives the most accurate kick, snare and toms.", go: chooseStems },
@@ -12,7 +14,8 @@
       const path = await pickFile("Choose a rehearsal recording", "audio");
       if (path) rehearsal.open(path);
     } },
-  ];
+    ...(llm.available ? [{ name: "MIDI file", text: "Drums you already have as MIDI. Claude writes new parts from them.", go: chooseMidi }] : []),
+  ]);
 </script>
 
 <div class="start">

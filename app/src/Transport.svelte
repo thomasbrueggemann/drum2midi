@@ -35,6 +35,10 @@
   {#each levels as [key, name]}
     <label class="level"><span class="soft">{name}</span>
       <input type="range" min="0" max="1" step="0.05" value={player[key]} oninput={(e) => player.setLevel(key, +e.currentTarget.value)} /></label>
+    {#if key === "drums" && song.kit}
+      <button class="plain kit" aria-pressed={player.ownKit} onclick={() => (player.ownKit = !player.ownKit)}
+        title={player.ownKit ? "MIDI drums sound like the recorded kit. Click for the built-in sounds, which stand out more" : "MIDI drums use the built-in sounds. Click for the recorded kit"}>Own kit</button>
+    {/if}
   {/each}
   <select aria-label="Playback speed" value={player.rate} onchange={(e) => player.setRate(+e.currentTarget.value)}>
     {#each [0.5, 0.75, 1, 1.25] as r}<option value={r}>{r * 100}%</option>{/each}
@@ -52,5 +56,5 @@
   .where span { font-size: 12px; }
   .level { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   .level input { width: clamp(36px, 6vw, 84px); min-width: 0; }
-  @media (max-width: 1080px) { .transport { gap: 6px; } .level { gap: 5px; font-size: 12px; } .level input { width: 38px; } }
+  @media (max-width: 1080px) { .transport { gap: 5px; padding-inline: 10px; } .level { gap: 5px; font-size: 12px; } .level input { width: 34px; } .transport > .kit { font-size: 12px; padding: 0 6px; } select { width: 68px; } }
 </style>

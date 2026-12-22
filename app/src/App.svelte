@@ -2,12 +2,14 @@
   import { onMount } from "svelte";
   import Export from "./Export.svelte";
   import Inspector from "./Inspector.svelte";
+  import Midi from "./Midi.svelte";
   import Rehearsal from "./Rehearsal.svelte";
   import Start from "./Start.svelte";
   import Timeline from "./Timeline.svelte";
   import Transport from "./Transport.svelte";
   import Icon from "./lib/Icon.svelte";
   import { baseName, call, desktop, pickSave, reveal, setAsk } from "./lib/api";
+  import { llm } from "./lib/llm.svelte";
   import { openDropped } from "./lib/open";
   import { player } from "./lib/player.svelte";
   import { song } from "./lib/song.svelte";
@@ -15,7 +17,7 @@
 
   const STAGES: Record<string, string> = {
     load: "Loading audio", separate: "Separating the drums", transcribe: "Finding hits", beats: "Tracking beats",
-    sections: "Finding sections", split: "Finding songs", prepare: "Reading stems", train: "Training", write: "Writing files",
+    sections: "Finding sections", split: "Finding songs", prepare: "Reading stems", train: "Training", write: "Writing files", ideas: "Writing ideas",
   };
   let exporting = $state(false);
   let dropping = $state(false);
@@ -45,10 +47,16 @@
     return () => { clearInterval(timer); stop(); };
   });
 
-  const leave = () => song.saved || confirm("Close this song? Your changes since the last save will be lost.");
+  const leave = () => {
+    if (!song.saved) return confirm("Close this song? Your changes since the last save will be lost.");
+    // Ideas aren't part of the saved song; each is saved on its own.
+    return song.ideas.every((i) => i.saved) || confirm("Close this song? The ideas you haven't saved as MIDI will be lost.");
+  };
   function close() {
     if (!leave()) return;
     player.media.pause();
+    player.stopClip();
+    player.loop = null;
     song.saved = true;
     song.screen = "start";
   }
@@ -61,10 +69,11 @@
     }
   }
   function keys(e: KeyboardEvent) {
-    const typing = (e.target as HTMLElement).closest("input:not([type=range]):not([type=checkbox]), select, dialog");
-    if (typing || song.screen !== "song") return;
+    const typing = (e.target as HTMLElement).closest("input:not([type=range]):not([type=checkbox]), select, textarea, dialog");
+    if (typing || (song.screen !== "song" && song.screen !== "midi")) return;
+    if (song.screen === "midi" && e.code !== "Space") return;
     const command = e.metaKey || e.ctrlKey;
-    if (e.code === "Space" && !(e.target as HTMLElement).closest("button")) player.toggle();
+    if (e.code === "Space" && !(e.target as HTMLElement).closest("button")) player.clip ? player.stopClip() : song.screen === "song" && player.toggle();
     else if (command && e.key.toLowerCase() === "z") e.shiftKey ? song.redo() : song.undo();
     else if (command && e.key === "s") save();
     else if (command && e.key === "e" && song.rendered) exporting = true;
@@ -80,6 +89,8 @@
     <Start />
   {:else if song.screen === "rehearsal"}
     <Rehearsal />
+  {:else if song.screen === "midi"}
+    <Midi onclose={close} />
   {:else}
     <header>
       <button class="plain" onclick={close} aria-label="Back to start" title="Back to start"><Icon name="back" /></button>
@@ -117,7 +128,7 @@
 </div>
 
 {#if exporting}<Export onclose={() => (exporting = false)} />{/if}
-{#if dropping}<div class="drop">Drop a recording, a set of kit stems or a saved song</div>{/if}
+{#if dropping}<div class="drop">Drop a recording, a set of kit stems{llm.available ? ", a MIDI file" : ""} or a saved song</div>{/if}
 {#if question}
   <dialog bind:this={dialog} onclose={() => answer(null)}>
     <form class="group" onsubmit={(e) => { e.preventDefault(); answer(question!.value || null); }}>

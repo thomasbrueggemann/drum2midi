@@ -1,7 +1,8 @@
 // Plays the recording, the detected drums and a click in sync.
 import { song } from "./song.svelte";
-import type { Rendered } from "./types";
+import type { ClipBar, Rendered } from "./types";
 
+type Note = { cls: string; velocity: number; time: number };
 type Cue = { at: number; play: (when: number, gain: number) => void; velocity: number; bus: "drums" | "click" };
 
 /** Ticks -> seconds on the band's tempo map, so quantized hits sound where they'll land. */
@@ -24,14 +25,21 @@ class Player {
   drums = $state(0);
   click = $state(0);
   loop = $state<{ start: number; end: number } | null>(null);
+  /** Play the drums with sounds from the recording, where there are any. */
+  ownKit = $state(true);
   #ctx: AudioContext | null = null;
   #noise!: AudioBuffer;
   #buses!: Record<Cue["bus"], GainNode>;
   #from = 0;
+  /** The pattern being played on its own, and how far into it we are. */
+  clip = $state<{ id: string; time: number } | null>(null);
+  #clipOut: GainNode | null = null;
+  #turn = 0;
+  #openHat: { gain: GainNode; at: number } | null = null;
 
   constructor() {
     this.media.preload = "auto";
-    this.media.addEventListener("play", () => { this.playing = true; this.#from = this.media.currentTime; this.#tick(); });
+    this.media.addEventListener("play", () => { this.stopClip(); this.playing = true; this.#from = this.media.currentTime; this.#tick(); });
     this.media.addEventListener("pause", () => { this.playing = false; this.time = this.media.currentTime; this.#hush(); });
     this.media.addEventListener("seeked", () => { this.#from = this.media.currentTime; this.time = this.media.currentTime; this.#hush(); });
   }
@@ -58,6 +66,50 @@ class Player {
     this.#audio();
     this.#ctx!.resume();
     this.#drum(cls, this.#ctx!.currentTime + 0.01, velocity / 127, this.#ctx!.destination);
+  }
+
+  /** Play notes that aren't in the recording, over and over until stopped. */
+  async playClip(id: string, notes: Note[], length: number) {
+    this.stopClip();
+    this.media.pause();
+    this.#audio();
+    const ctx = this.#ctx!, out = (this.#clipOut = new GainNode(ctx, { gain: 0.8 }));
+    out.connect(new DynamicsCompressorNode(ctx, { threshold: -6, ratio: 8 })).connect(ctx.destination);
+    this.clip = { id, time: 0 };
+    await ctx.resume();
+    if (this.#clipOut !== out) return; // stopped while the sound was starting
+    const sorted = [...notes].sort((a, b) => a.time - b.time), start = ctx.currentTime + 0.05;
+    let next = 0;
+    const tick = () => {
+      if (this.#clipOut !== out) return;
+      const now = ctx.currentTime;
+      for (; sorted.length; next++) {
+        const note = sorted[next % sorted.length];
+        const when = start + Math.floor(next / sorted.length) * length + note.time;
+        if (when > now + 0.15) break;
+        // After a pause in drawing, such as a hidden window, skip what was missed.
+        if (when > now - 0.05) this.#drum(note.cls, Math.max(when, now), note.velocity / 127, out);
+      }
+      this.clip = { id, time: Math.max(now - start, 0) % length };
+      requestAnimationFrame(tick);
+    };
+    tick();
+  }
+  /** Start or stop a few bars, at the tempo of the first one. */
+  toggleBars(id: string, bars: ClipBar[]) {
+    if (this.clip?.id === id) return this.stopClip();
+    const step = 15 / bars[0].bpm, steps = bars[0].beats * 4, ticks = song.rendered!.ppq / 4;
+    this.playClip(id, bars.flatMap((b, i) => b.hits.map(([cls, s, velocity, offset]) =>
+      ({ cls, velocity, time: Math.max((i * steps + s + offset / ticks) * step, 0) }))), bars.length * steps * step);
+  }
+  /** Where those bars are, in sixteenths from the first one. */
+  stepOf(id: string, bars: ClipBar[]) {
+    return this.clip?.id === id ? (this.clip.time * bars[0].bpm * 4) / 60 : null;
+  }
+  stopClip() {
+    this.#clipOut?.disconnect();
+    this.#clipOut = null;
+    this.clip = null;
   }
 
   #audio() {
@@ -114,6 +166,7 @@ class Player {
   }
 
   #drum(cls: string, at: number, v: number, out: AudioNode) {
+    if (this.ownKit && this.#sample(cls, at, v, out)) return;
     const loud = v ** 1.5;
     if (cls === "kick") this.#tone(150, 48, 0.22, at, loud, out);
     else if (cls === "snare") { this.#tone(240, 170, 0.1, at, loud * 0.5, out); this.#hiss(1800, 0.16, at, loud * 0.6, out); }
@@ -121,6 +174,30 @@ class Player {
       const f = { tom_high: 190, tom_mid: 140, tom_floor: 95 }[cls] ?? 140;
       this.#tone(f * 1.4, f, 0.3, at, loud * 0.8, out);
     } else this.#hiss(...({ hihat: [8000, 0.05], hihat_open: [7500, 0.3], ride: [6000, 0.45], crash: [4500, 0.9] } as Record<string, [number, number]>)[cls] ?? [7000, 0.1], at, loud * 0.4, out);
+  }
+  #sample(cls: string, at: number, v: number, out: AudioNode) {
+    const ctx = this.#ctx!, kit = song.kit, drum = kit?.drums[cls];
+    if (!kit || !drum) return false;
+    const [from, length, velocity] = drum.hits[this.#turn++ % drum.hits.length];
+    const level = drum.level * ((v * 127) / velocity) ** 1.5, gain = new GainNode(ctx, { gain: level });
+    if (drum.fade) {
+      gain.gain.setValueAtTime(level, at + drum.fade * 0.3);
+      gain.gain.linearRampToValueAtTime(0, at + drum.fade);
+    }
+    // Closing the hats ends an open one.
+    if (cls === "hihat" && this.#openHat && this.#openHat.at < at) this.#openHat.gain.gain.setTargetAtTime(0, at, 0.015);
+    if (cls === "hihat_open" || cls === "hihat") this.#openHat = null;
+    let to: AudioNode = gain;
+    if (cls === "hihat_open") {
+      const choke = new GainNode(ctx);
+      this.#openHat = { gain: choke, at };
+      to = gain.connect(choke);
+    }
+    to.connect(out);
+    const src = new AudioBufferSourceNode(ctx, { buffer: kit.sound, playbackRate: drum.rate });
+    src.connect(gain);
+    src.start(Math.max(at - kit.lead / drum.rate, ctx.currentTime), from, length);
+    return true;
   }
   #tone(from: number, to: number, length: number, at: number, level: number, out: AudioNode) {
     const ctx = this.#ctx!, osc = new OscillatorNode(ctx, { frequency: from }), gain = new GainNode(ctx, { gain: 0 });

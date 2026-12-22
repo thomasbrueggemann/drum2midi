@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 import time
 from collections import Counter
@@ -12,7 +13,8 @@ from .engine import EngineError
 STAGES = {"load": "Loading audio", "separate": "Separating the drums",
           "transcribe": "Finding hits", "beats": "Tracking beats",
           "sections": "Finding sections", "write": "Writing files",
-          "prepare": "Reading stems", "train": "Training", "split": "Finding songs"}
+          "prepare": "Reading stems", "train": "Training", "split": "Finding songs",
+          "ideas": "Writing ideas"}
 
 
 def seconds(text: str) -> float:
@@ -179,6 +181,42 @@ def cmd_variations(p, argv):
         print(f"Wrote   {path}")
 
 
+def cmd_ideas(p, argv):
+    """have an LLM write new parts from what the drummer played (Claude Code or Codex)"""
+    p.add_argument("song", help="song.json, or any MIDI file with drums")
+    p.add_argument("request", help='such as "a chorus that opens up and hits harder"')
+    p.add_argument("--from", dest="part", metavar="SECTION",
+                   help="the section to start from (default: the whole song)")
+    p.add_argument("--count", type=int, default=3)
+    p.add_argument("--bars", type=int, default=16)
+    p.add_argument("--provider", choices=["claude", "codex"],
+                   help="default: the first one installed")
+    p.add_argument("--out-dir", default="Ideas")
+    args = p.parse_args(argv)
+    from .engine import ideas, job, midi_in
+    if Path(args.song).suffix.lower() in (".mid", ".midi"):
+        opened = midi_in.read(args.song)
+        song = job.render(opened["analysis"], opened["options"])
+    else:
+        song = _load(args.song)
+    part = None
+    if args.part:
+        sections = song["sections"]
+        i = next((i for i, s in enumerate(sections)
+                  if s["name"].lower() == args.part.lower()), None)
+        if i is None:
+            raise EngineError(f"No section '{args.part}'. This song has: "
+                              f"{', '.join(s['name'] for s in sections) or 'no sections'}")
+        end = sections[i + 1]["time"] if i + 1 < len(sections) else song["duration"]
+        part = {"name": sections[i]["name"], "start": sections[i]["time"], "end": end}
+    made = ideas.write(song, args.request, args.count, args.bars, part, args.provider, _progress())
+    for i, idea in enumerate(made, 1):
+        name = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "-", idea["name"])
+        path = Path(args.out_dir) / f"{Path(args.song).stem} - Idea {i} {name}.mid"
+        ideas.save(path, idea["bars"])
+        print(f"{idea['name']}: {idea['description']}\nWrote   {path}")
+
+
 def cmd_compare(p, argv):
     """show where the band rushes or drags, in one take or between two"""
     p.add_argument("takes", nargs="+", help="one or two song.json files")
@@ -224,7 +262,7 @@ def cmd_finetune(p, argv):
 
 
 COMMANDS = {"batch": cmd_batch, "feel": cmd_feel, "library": cmd_library,
-            "variations": cmd_variations, "compare": cmd_compare, "finetune": cmd_finetune}
+            "variations": cmd_variations, "ideas": cmd_ideas, "compare": cmd_compare, "finetune": cmd_finetune}
 
 
 def _progress():

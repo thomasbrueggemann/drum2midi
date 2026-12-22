@@ -1,13 +1,13 @@
 // The open song and everything that can happen to it.
 import { Cancelled, audioUrl, baseName, call, cancel, request, stemName, type Progress } from "./api";
 import { guessLabels } from "./labels";
-import { DEFAULTS, type Analysis, type Hit, type Mode, type Options, type Preview, type Rendered, type Section } from "./types";
+import { DEFAULTS, type Analysis, type Hit, type Idea, type Kit, type Mode, type Options, type Preview, type Rendered, type Section } from "./types";
 
 type Stem = { path: string; label: string | null };
 type Edit = { hits: Hit[]; options: Options };
 
 class Song {
-  screen = $state<"start" | "song" | "rehearsal">("start");
+  screen = $state<"start" | "song" | "rehearsal" | "midi">("start");
   name = $state("");
   input = $state<string | null>(null);
   stems = $state<Stem[]>([]);
@@ -21,6 +21,9 @@ class Song {
   options = $state.raw<Options>(DEFAULTS);
   rendered = $state.raw<Rendered | null>(null);
   selected = $state.raw<Set<Hit>>(new Set());
+  ideas = $state.raw<Idea[]>([]);
+  /** The drummer's own sounds, once they are cut from the recording. */
+  kit = $state.raw<(Kit & { sound: AudioBuffer }) | null>(null);
 
   busy = $state<(Progress & { id: number; since: number }) | null>(null);
   error = $state("");
@@ -68,8 +71,9 @@ class Song {
   }
 
   #reset() {
-    this.analysis = this.rendered = null;
+    this.analysis = this.rendered = this.kit = null;
     this.options = DEFAULTS;
+    this.ideas = [];
     this.selected = new Set();
     this.#undo = this.#redo = [];
     this.saved = true;
@@ -118,6 +122,20 @@ class Song {
     this.analysis = saved.analysis;
     this.options = { ...DEFAULTS, ...saved.options };
     await this.render();
+    this.#cutKit();
+  }
+
+  /** A MIDI file has nothing to transcribe or fix; it's only a start for new parts. */
+  async openMidi(path: string) {
+    const opened = await this.quick<{ analysis: Analysis; options: Partial<Options>; skipped: number }>("open_midi", { path });
+    if (!opened) return;
+    const options = { ...DEFAULTS, ...opened.options };
+    const rendered = await this.quick<Rendered>("render", { analysis: opened.analysis, options });
+    if (!rendered) return;
+    this.#reset();
+    Object.assign(this, { input: path, stems: [], mode: "drums", name: stemName(path), analysis: opened.analysis, options, rendered });
+    this.notice = opened.skipped ? { text: `Left out ${opened.skipped} ${opened.skipped === 1 ? "note that isn't a General MIDI drum" : "notes that aren't General MIDI drums"}` } : null;
+    this.screen = "midi";
   }
 
   stemMap(): Record<string, string[]> {
@@ -143,6 +161,23 @@ class Song {
     this.#undo = this.#redo = [];
     this.saved = false;
     await this.render();
+    this.#cutKit();
+  }
+
+  /** Runs on the side: until it's done, or if it can't be done, the built-in sounds play. */
+  async #cutKit() {
+    const { analysis } = this, beats = analysis?.beats; // edits keep the beats, a new analysis doesn't
+    this.kit = null;
+    try {
+      const made = await call<(Kit & { audio: string }) | null>("kit", { analysis });
+      if (!made) return;
+      const file = await fetch(await audioUrl(made.audio));
+      if (!file.ok) throw new Error("Your kit's sound can't be loaded");
+      const sound = await new OfflineAudioContext(2, 1, 44100).decodeAudioData(await file.arrayBuffer());
+      if (this.analysis?.beats === beats) this.kit = { ...made, sound };
+    } catch (e) {
+      if (this.analysis?.beats === beats) this.notice = { text: (e as Error).message };
+    }
   }
 
   async render() {

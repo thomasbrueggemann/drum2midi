@@ -22,6 +22,16 @@ export type Rendered = {
 };
 export type Preview = { audio: string; duration: number; peaks: number[]; peaks_per_second: number };
 
+/** Hits are drum, sixteenth in the bar, velocity, and ticks away from that sixteenth. */
+export type ClipBar = { beats: number; bpm: number; hits: [string, number, number, number][] };
+export type Idea = { id: string; name: string; description: string; bars: ClipBar[]; saved?: boolean };
+
+/** Single hits cut from the recording: where each starts in the audio, how long it is and how hard it was played. */
+export type Kit = {
+  lead: number;
+  drums: Record<string, { hits: [number, number, number][]; rate: number; level: number; fade: number | null }>;
+};
+
 export const DEFAULTS: Options = {
   quantize: 0, grid: 16, fixed_tempo: false, beats_per_bar: null, smoothing: 10,
   shift_downbeat: 0, half_time: false, double_time: false, sections: [], notemap: null,

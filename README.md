@@ -25,6 +25,7 @@
 - **Rehearse when the drummer can't make it.** Play along to the parts from your last take, through any drum instrument you like.
 - **Overdub on a take that had no click.** The bars in your DAW line up with what you played, so editing and looping work as usual.
 - **Fix or replace the drums.** Move a hit, change how hard it was played, or swap the whole kit sound.
+- **Try out new parts.** Ask for "a chorus for this verse that opens up and hits harder", hear the ideas and save the ones you like as MIDI.
 - **Practise without the drums.** Export the song with the drums taken out, or a click that follows the band.
 
 <table>
@@ -63,7 +64,7 @@
 
 **How good is it?** On our own test song, it found 96 % of the kicks and 97 % of the snares from the full mix, with practically no false ones. Toms, hi-hats and cymbals need checking by ear. [See the numbers](#accuracy-measured-on-our-recordings).
 
-**Your recordings stay with you.** Everything runs on your computer and nothing is uploaded. The app only goes online to get the model that separates the drums.
+**Your recordings stay with you.** Everything runs on your computer and no audio is ever uploaded. The app only goes online to get the model that separates the drums, and when you ask for new parts in **Ideas**: then the drum pattern, the section names and your request go as text to the language model you chose.
 
 Built by and for The Plinths, a band that records without a click.
 
@@ -94,8 +95,9 @@ There are three parts, and all of them use the same engine:
 | Drums only (drum bus) | `drums` | ADTOF transcribes it directly. |
 | Kit stems, one file per mic | `stems` | Close mics (kick, snare, toms) are read hit by hit, ignoring bleed from the other drums. Overheads go through ADTOF for hats and cymbals. Most accurate. |
 | Whole rehearsal | `batch` | Split into songs at the pauses, then one MIDI file per song. |
+| MIDI file with drums | `ideas` | Nothing to transcribe: a language model writes [new parts](#ideas-new-parts-from-a-language-model) from it. |
 
-Any of these can be cut to a range. The tempo is found only for that part, and tick 0 is the start of the range.
+Any recording can be cut to a range. The tempo is found only for that part, and tick 0 is the start of the range.
 
 ## What comes out
 
@@ -147,16 +149,34 @@ The result is in `build/installers`.
 
 1. Choose what you recorded, then drag over the waveform to pick the part to transcribe (or type the times).
 2. **Transcribe**. A 30-second range of a full mix takes about 15–20 s on an M-series Mac; a whole song about a minute and a half.
-3. Check the hits against the waveform and by ear: the transport mixes the recording, a rough sketch of the MIDI drums, and the click.
+3. Check the hits against the waveform and by ear: the transport mixes the recording, the MIDI drums and the click.
+   - The MIDI drums play with your own kit, see below. Switch **Own kit** off for plain built-in sounds, which stand out more next to the recording.
    - Click a hit to hear it, or drag it to move it (also to another drum).
    - Drag up or down in the velocity strip to change its velocity.
    - Double-click a lane to add a hit; Delete removes one. Every edit can be undone.
 4. **Grid** tab: fix a wrong downbeat (Beat earlier / later, or start a bar at the playhead), switch to half or double time, change the beats per bar, smooth the tempo map, quantize.
 5. **Sections** tab: find sections automatically, or add and rename them.
-6. **Grooves**, **Feel** and **Takes** tabs: grooves and fills, the drummer's feel, and where the band rushes or drags.
-7. **Export**.
+6. **Grooves**, **Feel** and **Takes** tabs: grooves and fills, new variations you can play before saving them, the drummer's feel, and where the band rushes or drags.
+7. **Ideas** tab: have a language model write new parts, see below.
+8. **Export**.
 
 The app keeps generated audio (separated drums, decoded copies of MP3s) in `~/Library/Caches/drum2midi/work` (on Windows `%LOCALAPPDATA%\drum2midi\work`), the six most recent recordings only. A long rehearsal MP3 takes about 1 GB there.
+
+### Your own kit's sound
+
+After a transcription the app cuts a few single hits of every drum out of the recording and plays the MIDI drums, variations and ideas with them. This runs on your computer and needs no language model.
+
+How clean they are depends on the recording, because drums are rarely hit alone: with one track for the whole kit, some hi-hat stays audible in the kick and snare. Close mics give the cleanest sounds. Cymbals are mostly cut off by the next hit, so the end of their ring is made up. A drum that wasn't found borrows the sound of a similar one, such as a high tom from the mid tom, or else keeps the built-in sound.
+
+### Ideas: new parts from a language model
+
+This tab shows up when [Claude Code](https://code.claude.com/docs) is installed on your computer. Pick a section or some bars to start from, say what you want in your own words, and choose how many bars and how many ideas. After about a minute they show up as patterns. **Play** loops one with your own kit's sound, and **Save MIDI…** writes it as a clip.
+
+The model only decides which drum is hit where, and whether it's a ghost note, a normal hit or an accent. The exact timing and velocity come from your drummer's feel in this song. Ideas are on a sixteenth-note grid, so no triplets. They aren't saved with the song, so save the ones you want to keep.
+
+You can also start from drums you already have as MIDI: choose **MIDI file** on the first screen. It needs General MIDI drum notes and one time signature throughout. The tempo changes and markers in the file are used too. There is no recording to take sounds from, so these play with the built-in ones.
+
+The app needs no API key. It runs the `claude` command with your own login (`claude auth login`), your Claude plan and the model you set there. An `ANTHROPIC_API_KEY` in your environment is ignored, so it can't be billed by accident. If you have [Codex](https://developers.openai.com/codex/cli) as well, you can choose which of the two writes.
 
 ## Command line
 
@@ -183,6 +203,7 @@ Times are `seconds`, `m:ss` or `h:mm:ss`. Section times are in recording time an
 | `feel learn` / `feel apply` | measure the drummer's timing and dynamics from `song.json` files, then apply them to any MIDI file |
 | `library` | cut a song into groove and fill clips for EZdrummer |
 | `variations` | new bars in the style of one of the song's grooves |
+| `ideas` | have Claude Code or Codex write new parts: `drum2midi ideas song.json "a bigger chorus" --from "Verse 1"`. Takes a `.mid` file too |
 | `finetune` | train the model on this kit, see below |
 
 ### Fine-tuning on our own stems

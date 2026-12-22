@@ -53,7 +53,7 @@ def check(template) -> dict:
     return template
 
 
-def _lookup(template, cls, step):
+def lookup(template, cls, step):
     """The template cell for a hit, or the closest thing he did play."""
     steps = template["classes"].get(cls) or template["classes"].get(cls.split("_")[0])
     if not steps:
@@ -108,7 +108,7 @@ def apply(template: dict, midi_in, midi_out, amount=1.0, seed=0) -> int:
                     length = num * ppq * 4 / den
                     nearest = round((now - bar_start) / step)
                     position = int(nearest % max(round(length / step), 1))
-                    cell = _lookup(template, GM_CLASSES[msg.note], position)
+                    cell = lookup(template, GM_CLASSES[msg.note], position)
                 if cell:
                     us = [t for t in tempos if t[0] <= now][-1][1]
                     ms = rng.normal(cell["offset_ms"], cell["spread_ms"] / 2)

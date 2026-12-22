@@ -1,12 +1,17 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import Icon from "../lib/Icon.svelte";
   import Pattern from "../lib/Pattern.svelte";
   import { pickFolder } from "../lib/api";
   import { safeName } from "../lib/format";
   import { player } from "../lib/player.svelte";
   import { song } from "../lib/song.svelte";
+  import type { ClipBar } from "../lib/types";
 
   type Clip = { bar: number; time: number; bpm: number; beats: number; hits: [string, number, number][]; times_played?: number };
-  type Made = { beats: number; bpm: number; hits: [string, number, number, number][] }[];
+  type Made = ClipBar[];
+  const NAME = "variation ";
+  onDestroy(() => player.stopClip());
   let found = $state.raw<{ grooves: Clip[]; fills: Clip[] } | null>(null);
   let chosen = $state(0), looseness = $state(0.5), length = $state(4), fills = $state(true), seed = $state(0);
   let made = $state.raw<Made[]>([]);
@@ -14,12 +19,17 @@
 
   $effect(() => {
     song.rendered; // look again after every edit
-    made = [];
+    forget();
     song.quick<typeof found>("grooves", song.payload).then((f) => { found = f; if (f && chosen >= f.grooves.length) chosen = 0; });
   });
   const settings = $derived({ groove: chosen, count: 3, length, looseness, fills });
+  function forget() {
+    made = [];
+    untrack(() => { if (player.clip?.id.startsWith(NAME)) player.stopClip(); });
+  }
   async function vary() {
     seed++;
+    forget();
     made = (await song.quick<Made[]>("variations", { ...song.payload, ...settings, seed })) ?? [];
   }
   async function write(method: "library" | "variations", extra = {}) {
@@ -47,7 +57,7 @@
     <div class="row"><h2 class="grow">Grooves</h2><button onclick={() => write("library")}>Save as clips…</button></div>
     {#each found.grooves.slice(0, showAll ? undefined : 5) as g, i}
       <div class={["clip", chosen === i && "chosen"]}>
-        <div class="row"><label class="check grow"><input type="radio" name="groove" checked={chosen === i} onchange={() => { chosen = i; made = []; }} />Groove {i + 1}</label>
+        <div class="row"><label class="check grow"><input type="radio" name="groove" checked={chosen === i} onchange={() => { chosen = i; forget(); }} />Groove {i + 1}</label>
           <span class="soft num">{g.times_played}× from bar {g.bar}</span><button class="plain" onclick={() => hear(g)}>Hear it</button></div>
         <Pattern hits={g.hits} beats={g.beats} />
       </div>
@@ -63,7 +73,13 @@
       <label class="check"><input type="checkbox" bind:checked={fills} disabled={!found.fills.length} />End with one of his fills</label>
       <div class="row"><button class="grow" onclick={vary}>{made.length ? "Make three more" : "Make three variations"}</button>
         {#if made.length}<button onclick={() => write("variations", { ...settings, seed })}>Save…</button>{/if}</div>
-      {#each made as clip}<Pattern hits={flat(clip)} beats={clip[0].beats} bars={clip.length} />{/each}
+      {#each made as clip, i}
+        {const id = $derived(NAME + (i + 1))}
+        {const playing = $derived(player.clip?.id === id)}
+        <div class="clip"><div class="row"><span class="grow">Variation {i + 1}</span>
+          <button class="plain" aria-pressed={playing} aria-label="{playing ? 'Stop' : 'Play'} {id}" onclick={() => player.toggleBars(id, clip)}><Icon name={playing ? "pause" : "play"} />{playing ? "Stop" : "Play"}</button></div>
+          <Pattern hits={flat(clip)} beats={clip[0].beats} bars={clip.length} at={player.stepOf(id, clip)} /></div>
+      {/each}
     </div>
   {/if}
   {#if found.fills.length}

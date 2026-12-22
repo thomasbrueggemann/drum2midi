@@ -13,6 +13,8 @@ import json
 import multiprocessing as mp
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -47,7 +49,7 @@ def _workdir(key) -> Path:
 
 def _hello(p, progress):
     # Also loads what edits need, so calling this at launch makes the first one fast.
-    from .engine import click, feel, job, library, notation, report, variations  # noqa: F401
+    from .engine import click, feel, ideas, job, library, notation, report, variations  # noqa: F401
     return {"name": "drum2midi", "protocol": 1}
 
 
@@ -143,9 +145,50 @@ def _variations(p, progress):
     if p.get("folder"):
         notemap = midi.load_notemap((p.get("options") or {}).get("notemap"))
         return variations.write(result, p["folder"], p["song"], notemap, **settings)
-    return [[{"beats": b.beats, "bpm": round(b.bpm, 1),
-              "hits": [[h["class"], h["step"], h["velocity"], h["offset"]] for h in b.hits]}
-             for b in clip] for clip in variations.make(result, **settings)]
+    return [_show_clip(clip) for clip in variations.make(result, **settings)]
+
+
+def _show_clip(clip):
+    return [{"beats": b.beats, "bpm": round(b.bpm, 1),
+             "hits": [[h["class"], h["step"], h["velocity"], h["offset"]] for h in b.hits]}
+            for b in clip]
+
+
+def _open_midi(p, progress):
+    from .engine import midi_in
+    return midi_in.read(p["path"])
+
+
+def _providers(p, progress):
+    from .engine import llm
+    return llm.available()
+
+
+def _ideas(p, progress):
+    from .engine import ideas
+    settings = {k: p[k] for k in ("count", "length", "part", "provider") if k in p}
+    return [{**idea, "bars": _show_clip(idea["bars"])}
+            for idea in ideas.write(_song(p), p["request"], progress=progress, **settings)]
+
+
+def _save_idea(p, progress):
+    from .engine import ideas, midi
+    from .engine.bars import Bar
+    clip = [Bar(i, 0, b["beats"], 0, b["bpm"],
+                [dict(zip(("class", "step", "velocity", "offset"), h)) for h in b["hits"]])
+            for i, b in enumerate(p["bars"], 1)]
+    ideas.save(p["out"], clip, midi.load_notemap(p.get("notemap")))
+    return {"out": p["out"]}
+
+
+def _kit(p, progress):
+    from .engine import kit
+    source = p["analysis"]["source"]
+    folder = Path(source.get("workdir") or "")
+    if folder.parent != cache_dir() / "work" or not folder.is_dir():
+        # A song file from elsewhere doesn't get to say where to write.
+        folder = _workdir({k: v for k, v in source.items() if k != "workdir"})
+    return kit.cut(p["analysis"], folder)
 
 
 def _report(p, progress):
@@ -177,16 +220,19 @@ def _apply_feel(p, progress):
 
 
 HEAVY = {"open": _open, "analyze": _analyze, "sections": _sections, "songs": _songs,
-         "finetune": _finetune, "transcribe": _transcribe}
+         "finetune": _finetune, "transcribe": _transcribe, "ideas": _ideas, "kit": _kit}
 LIGHT = {"hello": _hello, "render": _render, "export": _export, "load": _load,
          "grooves": _grooves, "library": _library, "variations": _variations,
-         "report": _report, "feel": _feel, "apply_feel": _apply_feel}
+         "report": _report, "feel": _feel, "apply_feel": _apply_feel,
+         "providers": _providers, "save_idea": _save_idea, "open_midi": _open_midi}
 
 
 # --- processes
 
 def _work(pipe, methods):
     """Child process: run one request at a time."""
+    if sys.platform != "win32":
+        os.setpgid(0, 0)  # so that _kill reaches the programs started from here
     if sys.stderr is None:  # a Windows app without a console has no output at all
         sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
     else:
@@ -211,6 +257,21 @@ def _work(pipe, methods):
             pipe.send(("error", request_id, (ENGINE_ERROR if expected else INTERNAL, message)))
 
 
+def _kill(process):
+    """Stop a worker and what it started: an LLM's command line would carry on alone."""
+    if not process.is_alive():
+        return
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # it has only just started and has no group yet
+    process.kill()
+
+
 class _Worker:
     """A child process with a queue in front of it."""
 
@@ -229,7 +290,7 @@ class _Worker:
         with self.lock:
             if self.current == request_id:
                 self.killed = True
-                self.process.kill()
+                _kill(self.process)
                 return True
             if any(r[0] == request_id for r in list(self.queue.queue)):
                 self.dropped.add(request_id)
@@ -238,7 +299,7 @@ class _Worker:
 
     def stop(self):
         if self.process:
-            self.process.kill()
+            _kill(self.process)
 
     def _start(self):
         self.pipe, child = mp.get_context("spawn").Pipe()
