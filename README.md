@@ -31,6 +31,18 @@
 <table>
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/screenshots/ideas.png" alt="An idea for a 16-bar chorus, drawn as a pattern, with buttons to play and save it"><br>
+      <strong>New parts, in your own words</strong><br>
+      Pick a verse or open a MIDI file, say what you're after, and get ideas you can hear and save. Needs <a href="#ideas-new-parts-from-a-language-model">Claude Code</a>.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots/kit.png" alt="Variations on a groove, one of them playing, with Own kit switched on"><br>
+      <strong>Played on your own kit</strong><br>
+      The app cuts single hits out of your recording, so the MIDI drums and every new part sound like your drums.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <img src="docs/screenshots/rehearsal.png" alt="A rehearsal recording split into 18 songs"><br>
       <strong>A whole rehearsal at once</strong><br>
       Drop in one long recording. It finds the songs by the pauses between them and transcribes them all.
@@ -169,6 +181,8 @@ After a transcription the app cuts a few single hits of every drum out of the re
 How clean they are depends on the recording, because drums are rarely hit alone: with one track for the whole kit, some hi-hat stays audible in the kick and snare. Close mics give the cleanest sounds. Cymbals are mostly cut off by the next hit, so the end of their ring is made up. A drum that wasn't found borrows the sound of a similar one, such as a high tom from the mid tom, or else keeps the built-in sound.
 
 ### Ideas: new parts from a language model
+
+![The Ideas tab: a request for a chorus based on verse 2, and the first of three ideas playing](docs/screenshots/ideas-tab.png)
 
 This tab shows up when [Claude Code](https://code.claude.com/docs) is installed on your computer. Pick a section or some bars to start from, say what you want in your own words, and choose how many bars and how many ideas. After about a minute they show up as patterns. **Play** loops one with your own kit's sound, and **Save MIDI…** writes it as a clip.
 
